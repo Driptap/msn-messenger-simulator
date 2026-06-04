@@ -1,0 +1,77 @@
+# MSN Messenger Simulator 🦋 (party edition)
+
+A nostalgic, Windows-XP-era MSN Messenger you actually chat in — every buddy is
+powered by a small **local** LLM prompted to talk like a mid-2000s UK teenager
+(`lol`, `brb`, `:P`, `</3`, the works). The party theme is **emo**, so they're all
+going through a phase. Built for a millennial birthday party.
+
+## Run it
+
+```bash
+bash start.sh
+```
+
+That single command will:
+1. Check for `python3` and `curl`
+2. Install **Ollama** if it's missing (Homebrew cask on macOS, official script on Linux)
+3. Start the Ollama server
+4. Download the LLM (one time — ~4.9 GB for the default)
+5. Launch the web UI **fullscreen (kiosk)** and wait
+
+Then **click any buddy** in the contact list to open a chat. Try the **Nudge**
+button, the **Start menu** (Solitaire, LimeWire), and wait around — the buddies
+will message *you* first every so often. 😈
+
+Runs on macOS and Ubuntu Linux. Comfortable on a Ryzen APU laptop with 16 GB
+shared RAM.
+
+**To quit:** press `Ctrl+C` in the terminal (shuts down the browser, web server,
+and Ollama). To leave kiosk fullscreen: `Cmd+Q` (macOS) / `Ctrl+W` (Linux).
+
+## Config (optional)
+
+```bash
+MSN_MODEL=llama3.2:3b  MSN_PORT=8765  MSN_KIOSK=0  bash start.sh
+```
+
+- `MSN_MODEL` — any Ollama model. Default `llama3.1:8b` (~4.9 GB) for richer, funnier,
+  more in-character replies. If the party laptop feels laggy, drop to a faster small
+  model: `llama3.2:3b`, `qwen2.5:3b` (~2 GB) or `gemma2:2b` (~1.6 GB). Bigger/better
+  if you've got the RAM + patience: `qwen2.5:7b`, `gemma2:9b`.
+- `MSN_PORT` — web UI port. Default `8765`. (Change it if you hit "port in use".)
+- `MSN_KIOSK` — `1` (default) launches a Chromium-based browser in fullscreen kiosk.
+  Set `MSN_KIOSK=0` to just open a normal browser window instead.
+
+> **Speed vs quality:** on a Ryzen APU (CPU/iGPU inference) the 8B model replies in
+> roughly 5–15 s — the "is typing…" indicator covers most of it. The 3B models are
+> noticeably snappier if you'd rather have speed.
+
+> **Kiosk on Ubuntu:** the most reliable fullscreen is **Google Chrome** (the `.deb`
+> from google.com/chrome). Snap-packaged Chromium is sandboxed and can choke on the
+> throwaway profile — if kiosk misbehaves, install Chrome or run with `MSN_KIOSK=0`
+> and press F11.
+
+## Features
+
+- 8 emo-themed UK buddies, each a comedic caricature with their own arc
+- Buddies message you first on a ~10-minute timer (max 2 chat windows on screen)
+- Nudges (with screen shake + sound), winks, emoticons, synthesized retro sounds
+- Working **Start menu** → **Solitaire** (full Klondike) and **LimeWire**
+  (fake P2P: dodgy search results + slow 56k downloads + virus gags)
+- In-browser XP dialogs (no native popups — important in kiosk)
+
+## The buddies
+
+Edit `personas.json` to add/rename buddies or tweak personalities. Each contact
+has a `name` (screen name), a `psm` (personal status message) and a `personality`
+paragraph that becomes that buddy's system prompt. The shared emo/era/style prompt
+lives in `server.py`. Restart to pick up changes.
+
+## How it works
+
+- `start.sh` — checks deps, installs/starts Ollama, pulls the model, launches everything
+- `server.py` — stdlib-only Python server: serves the UI and proxies `/api/chat`
+  to Ollama, building each buddy's system prompt (persona + era + emo + style + direction)
+- `web/` — the MSN/XP look-alike UI: chat client, `solitaire.js`, `limewire.js`
+
+No frameworks, no `pip install`, no build step — just Python 3 + Ollama.

@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MSN Messenger</title>
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/solitaire.css">
+<link rel="stylesheet" href="/limewire.css">
+</head>
+<body>
+<div id="desktop">
+
+  <!-- Main contact list window -->
+  <div id="main-window" class="window">
+    <div class="titlebar main-titlebar" data-drag="main-window">
+      <span class="tb-icon">&#129419;</span>
+      <span class="tb-title">.: MSN Messenger :.</span>
+      <span class="tb-buttons">
+        <button class="tb-btn" title="Minimize">_</button>
+        <button class="tb-btn" title="Maximize">&#9633;</button>
+        <button class="tb-btn tb-close" title="Close">&#10005;</button>
+      </span>
+    </div>
+    <div class="menubar">
+      <span>File</span><span>Contacts</span><span>Actions</span>
+      <span>Tools</span><span>Help</span>
+    </div>
+
+    <div class="me-panel">
+      <div class="me-avatar" id="me-avatar"></div>
+      <div class="me-info">
+        <div class="me-name" id="me-name">loading...</div>
+        <div class="me-status">
+          <span class="status-dot online"></span>
+          <select id="me-status-select">
+            <option>Online</option>
+            <option>Busy</option>
+            <option>Be Right Back</option>
+            <option>Away</option>
+            <option>Appear Offline</option>
+          </select>
+        </div>
+        <div class="me-psm" id="me-psm"></div>
+      </div>
+    </div>
+
+    <div class="search-row">
+      <span class="msn-logo">&#129419;</span>
+      <span class="find-text">Find a Contact or type a Web address</span>
+    </div>
+
+    <div class="contact-list" id="contact-list"></div>
+
+    <div class="ad-banner">
+      <marquee>&#10024; Get McAfee VirusScan &mdash; PROTECT UR PC! &nbsp; &#10024; &nbsp; You've got 4 new Hotmail messages! &nbsp; &#10024; &nbsp; Download more emoticons NOW!! &#10024;</marquee>
+    </div>
+  </div>
+
+</div>
+
+<!-- Start menu -->
+<div id="start-menu" hidden>
+  <div class="sm-header"><span class="sm-avatar">&#129419;</span><span class="sm-user">Birthday Guest</span></div>
+  <div class="sm-body">
+    <div class="sm-item" data-a="msn"><span class="sm-ico">&#129419;</span><span class="sm-text"><b>MSN Messenger</b><small>chat 2 ur m8s</small></span></div>
+    <div class="sm-item" data-a="solitaire"><span class="sm-ico spade">&#9824;</span><span class="sm-text"><b>Solitaire</b><small>classic card game</small></span></div>
+    <div class="sm-sep"></div>
+    <div class="sm-item" data-a="limewire"><span class="sm-ico">&#127811;</span><span class="sm-text"><b>LimeWire</b><small>download da choons (n viruses)</small></span></div>
+    <div class="sm-item" data-a="ie"><span class="sm-ico">&#127760;</span><span class="sm-text"><b>Internet Explorer</b><small>surf the web (56k)</small></span></div>
+  </div>
+  <div class="sm-footer">
+    <span class="sm-foot" data-a="logoff">&#128274; Log Off</span>
+    <span class="sm-foot" data-a="shutdown">&#9211; Turn Off Computer</span>
+  </div>
+</div>
+
+<!-- Taskbar -->
+<div id="taskbar">
+  <button id="start-btn"><span class="start-flag"></span>start</button>
+  <div id="task-items"></div>
+  <div id="tray">
+    <span class="tray-icon" title="MSN Messenger">&#129419;</span>
+    <span class="tray-icon" title="Volume">&#128266;</span>
+    <span id="clock">12:00 AM</span>
+  </div>
+</div>
+
+<!-- templates -->
+<template id="chat-template">
+  <div class="window chat-window">
+    <div class="titlebar chat-titlebar">
+      <span class="tb-icon">&#129419;</span>
+      <span class="tb-title"></span>
+      <span class="tb-buttons">
+        <button class="tb-btn" data-act="min" title="Minimize">_</button>
+        <button class="tb-btn tb-close" data-act="close" title="Close">&#10005;</button>
+      </span>
+    </div>
+    <div class="chat-menubar">
+      <span>File</span><span>Edit</span><span>View</span><span>Actions</span><span>Help</span>
+    </div>
+    <div class="chat-toinfo">
+      <span class="to-label">To:</span>
+      <span class="to-name"></span>
+      <span class="to-email"></span>
+    </div>
+    <div class="chat-body">
+      <div class="chat-left">
+        <div class="chat-log"></div>
+        <div class="typing-bar"></div>
+        <div class="chat-toolbar">
+          <button class="fmt-btn emoticon-btn" title="Emoticons">&#9786;</button>
+          <button class="fmt-btn" title="Font"><b>A</b></button>
+          <button class="fmt-btn nudge-btn" title="Send a Nudge">Nudge</button>
+          <button class="fmt-btn wink-btn" title="Winks">Wink</button>
+        </div>
+        <div class="emoticon-tray" hidden></div>
+        <textarea class="chat-input" placeholder="Type a message... press Enter to send" rows="3"></textarea>
+        <div class="chat-send-row">
+          <span class="chat-hint">&#128172; press Enter to send</span>
+          <button class="send-btn">Send</button>
+        </div>
+      </div>
+      <div class="chat-right">
+        <div class="big-avatar"></div>
+        <div class="dp-frame"><div class="big-avatar2"></div></div>
+      </div>
+    </div>
+  </div>
+</template>
+
+<script src="/app.js"></script>
+<script src="/solitaire.js"></script>
+<script src="/limewire.js"></script>
+</body>
+</html>

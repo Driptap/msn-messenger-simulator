@@ -1,0 +1,109 @@
+/* ===== Klondike Solitaire (XP style) ===== */
+.sol-window { width: 620px; height: 540px; left: 200px; top: 70px; }
+
+.sol-menubar {
+  display: flex; gap: 14px; padding: 3px 9px; background: #ece9d8;
+  border-bottom: 1px solid #aca899; color: #000; font-size: 12px;
+}
+.sol-menubar span { cursor: pointer; }
+.sol-menubar span:hover { background: #316ac5; color: #fff; padding: 0 2px; }
+
+.sol-board {
+  flex: 1; position: relative; overflow: hidden;
+  background:
+    radial-gradient(circle at 50% 0%, #1aa055 0%, #0c8542 55%, #076a33 100%);
+  padding: 14px;
+  --cw: 70px; --ch: 98px; --up: 26px; --down: 10px;
+}
+
+.sol-top { display: flex; gap: 12px; height: var(--ch); }
+.sol-spacer { flex: 1; }
+.sol-tableau { display: flex; gap: 12px; margin-top: 16px; }
+
+.sol-pile, .sol-col {
+  width: var(--cw); position: relative; flex-shrink: 0;
+}
+.sol-pile { height: var(--ch); }
+.sol-col { min-height: var(--ch); }
+
+/* empty pile placeholder */
+.sol-slot {
+  position: absolute; inset: 0; width: var(--cw); height: var(--ch);
+  border: 1px solid rgba(255,255,255,.35); border-radius: 6px;
+  box-shadow: inset 0 0 0 1px rgba(0,0,0,.08);
+}
+.sol-slot.foundation { border-style: dashed; }
+.sol-slot.stock-recycle { display: flex; align-items: center; justify-content: center; color: rgba(255,255,255,.6); font-size: 20px; }
+
+/* cards */
+.scard {
+  position: absolute; left: 0; width: var(--cw); height: var(--ch);
+  border-radius: 6px; box-sizing: border-box; user-select: none;
+  font-family: Tahoma, Arial, sans-serif;
+}
+.scard.faceup {
+  background: #fff; border: 1px solid #888;
+  box-shadow: 0 1px 2px rgba(0,0,0,.3);
+}
+.scard.facedown {
+  border: 1px solid #0a3a8a;
+  background:
+    repeating-linear-gradient(45deg, #2e6fd6 0 6px, #2059c0 6px 12px),
+    #2059c0;
+  box-shadow: 0 1px 2px rgba(0,0,0,.3);
+}
+.scard.facedown::after {
+  content: ""; position: absolute; inset: 4px; border-radius: 4px;
+  border: 1px solid rgba(255,255,255,.45);
+}
+.scard.red { color: #d11; }
+.scard.black { color: #111; }
+.scard .corner {
+  position: absolute; font-weight: bold; line-height: 1; text-align: center;
+  font-size: 14px;
+}
+.scard .corner.tl { top: 4px; left: 4px; }
+.scard .corner.br { bottom: 4px; right: 4px; transform: rotate(180deg); }
+.scard .corner .s { font-size: 12px; display: block; }
+.scard .pip {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  font-size: 34px;
+}
+.scard.draggable { cursor: grab; }
+.scard.dragging-src { opacity: .35; }
+.scard.hint { box-shadow: 0 0 0 2px #ffd400, 0 1px 2px rgba(0,0,0,.3); }
+
+/* floating drag stack */
+.sol-drag {
+  position: fixed; z-index: 99999; pointer-events: none;
+}
+.sol-drag .scard { position: absolute; }
+
+/* drop target highlight */
+.sol-col.drop-ok > .sol-slot,
+.sol-pile.drop-ok > .sol-slot { border-color: #ffd400; box-shadow: 0 0 0 2px #ffd400; }
+
+/* toolbar */
+.sol-toolbar {
+  display: flex; align-items: center; gap: 8px; padding: 5px 9px;
+  background: #ece9d8; border-top: 1px solid #aca899;
+}
+.sol-toolbar button {
+  border: 1px solid #2a6fc0; border-radius: 4px; padding: 3px 14px; cursor: pointer;
+  font-size: 12px; background: linear-gradient(180deg,#eaf3ff,#9cc8ff); color: #002b67;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.7);
+}
+.sol-toolbar button:hover { background: linear-gradient(180deg,#fff,#bcdcff); }
+.sol-status { margin-left: auto; color: #555; font-size: 12px; }
+
+/* win banner */
+.sol-win {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  flex-direction: column; gap: 12px; background: rgba(0,0,0,.35); z-index: 50;
+}
+.sol-win .panel {
+  background: linear-gradient(180deg,#fff,#dfeaff); border: 2px solid #0a51e0; border-radius: 8px;
+  padding: 20px 30px; text-align: center; box-shadow: 0 4px 16px rgba(0,0,0,.5);
+}
+.sol-win h2 { margin: 0 0 6px; color: #0a3a6a; }
+.sol-win p { margin: 0 0 12px; color: #333; }
