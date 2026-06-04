@@ -53,6 +53,33 @@ MSN_MODEL=llama3.2:3b  MSN_PORT=8765  MSN_KIOSK=0  bash start.sh
 > prefer **Google Chrome** (`.deb` from google.com/chrome) there, or run with
 > `MSN_KIOSK=0` and press F11.
 
+## Boot straight into it (kiosk appliance — Linux)
+
+Turn a spare laptop into a dedicated MSN machine that boots directly into the
+fullscreen kiosk — no desktop required.
+
+```bash
+bash start.sh --install-autostart     # sets up autologin on tty1 + launches on boot
+sudo reboot                           # ...and it comes up straight into MSN
+bash start.sh --uninstall-autostart   # undo it
+```
+
+What it does:
+- Configures **autologin on tty1** (a systemd `getty` override) for your user.
+- Adds a guarded launcher to `~/.bash_profile` that runs `start.sh` **only on the
+  physical console** (tty1, not over SSH).
+- On launch with no desktop session, `start.sh` **starts its own X server** (via
+  `xinit`) running just the browser in kiosk, and **respawns it** if it ever exits.
+
+The first run installs everything needed to run Chromium on a bare console —
+`xserver-xorg`, `xinit`, `xserver-xorg-legacy`, **`fonts-noto-color-emoji`** (so
+the 🦋 and emoticons aren't tofu boxes), `fonts-liberation`, `dbus-x11`, and
+`pulseaudio` — but only the bits that are actually missing, so later (offline)
+boots don't touch `apt`. Needs `sudo` on that first setup run.
+
+> Assumes a `bash` login shell and a systemd Debian/Ubuntu. To exit the kiosk at
+> any time, press `Ctrl+C` on the console.
+
 ## Features
 
 - 8 emo-themed UK buddies, each a comedic caricature with their own arc

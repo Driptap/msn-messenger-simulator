@@ -7,6 +7,7 @@
 set -euo pipefail
 
 cd "$(dirname "$0")"
+HERE="$(pwd -P)"
 
 MODEL="${MSN_MODEL:-llama3.1:8b}"
 PORT="${MSN_PORT:-8765}"
@@ -19,6 +20,72 @@ warn() { printf "%s\n" "${c_yel}!!${c_off} $*"; }
 die()  { printf "%s\n" "${c_red}xx${c_off} $*" >&2; exit 1; }
 
 OS="$(uname -s)"
+
+usage() {
+  cat <<EOF
+MSN Messenger Simulator — launcher
+
+  bash start.sh                       run it (installs deps, launches kiosk fullscreen)
+  MSN_KIOSK=0 bash start.sh           run in a normal browser window instead
+  MSN_MODEL=llama3.2:3b bash start.sh use a smaller/faster model
+  MSN_PORT=8780 bash start.sh         use a different port
+
+  bash start.sh --install-autostart   boot this machine straight into MSN (Linux)
+  bash start.sh --uninstall-autostart undo the autostart
+  bash start.sh --help                show this
+EOF
+}
+
+# --- Boot-to-kiosk: autologin on tty1 + launch this script on console login ---
+install_autostart() {
+  [ "$OS" = "Linux" ] || die "--install-autostart is Linux only."
+  command -v systemctl >/dev/null 2>&1 || die "this needs systemd (systemctl not found)."
+  [ "$(id -u)" -ne 0 ] || die "run this as your normal user (it uses sudo when needed), not with sudo."
+  local user; user="$(id -un)"
+  say "setting up autologin on tty1 for '$user'..."
+  sudo mkdir -p /etc/systemd/system/getty@tty1.service.d
+  sudo tee /etc/systemd/system/getty@tty1.service.d/override.conf >/dev/null <<EOF
+[Service]
+ExecStart=
+ExecStart=-/sbin/agetty --autologin $user --noclear %I \$TERM
+EOF
+  sudo systemctl daemon-reload
+  local marker="# >>> msn-messenger kiosk autostart >>>"
+  if grep -qF "$marker" "$HOME/.bash_profile" 2>/dev/null; then
+    ok "launcher already in ~/.bash_profile"
+  else
+    say "adding kiosk launcher to ~/.bash_profile..."
+    cat >> "$HOME/.bash_profile" <<EOF
+$marker
+# launch the MSN kiosk only on the physical console (tty1), never over SSH
+if [ "\$(tty)" = "/dev/tty1" ] && [ -z "\${DISPLAY:-}" ]; then
+  exec bash "$HERE/start.sh"
+fi
+# <<< msn-messenger kiosk autostart <<<
+EOF
+  fi
+  ok "autostart installed — reboot and the laptop boots straight into MSN Messenger."
+  say "undo any time with:  bash start.sh --uninstall-autostart"
+}
+
+uninstall_autostart() {
+  [ "$OS" = "Linux" ] || die "--uninstall-autostart is Linux only."
+  [ "$(id -u)" -ne 0 ] || die "run this as your normal user, not with sudo."
+  say "removing autologin + kiosk launcher..."
+  sudo rm -f /etc/systemd/system/getty@tty1.service.d/override.conf
+  sudo rmdir /etc/systemd/system/getty@tty1.service.d 2>/dev/null || true
+  sudo systemctl daemon-reload
+  [ -f "$HOME/.bash_profile" ] && sed -i '/# >>> msn-messenger kiosk autostart >>>/,/# <<< msn-messenger kiosk autostart <<</d' "$HOME/.bash_profile"
+  ok "autostart removed. reboot to return to a normal login."
+}
+
+case "${1:-}" in
+  --install-autostart)   install_autostart; exit 0 ;;
+  --uninstall-autostart) uninstall_autostart; exit 0 ;;
+  -h|--help|help)        usage; exit 0 ;;
+  "")                    : ;;
+  *)                     die "unknown option '$1' — try: bash start.sh --help" ;;
+esac
 
 cat <<'BANNER'
    __  __ ___ _  _   __  __
@@ -110,7 +177,9 @@ cleanup() {
   [ -n "${SERVER_PID:-}" ] && kill "$SERVER_PID" 2>/dev/null || true
   [ -n "${OLLAMA_PID:-}" ] && kill "$OLLAMA_PID" 2>/dev/null || true
 }
-trap cleanup EXIT INT TERM HUP
+on_signal() { cleanup; exit 0; }   # exit even if we're inside the kiosk respawn loop
+trap cleanup EXIT
+trap on_signal INT TERM HUP
 
 export MSN_MODEL="$MODEL" MSN_PORT="$PORT"
 URL="http://localhost:${PORT}"
@@ -131,7 +200,10 @@ done
 server_up || die "web server didn't come up on ${URL}. try a different port:  MSN_PORT=8780 bash start.sh"
 ok "web server is up"
 
-# Find a Chromium-based browser for true kiosk fullscreen
+# shared browser flags (no-sandbox only needed if somehow running as root)
+CHROME_FLAGS="--no-first-run --no-default-browser-check --disable-translate --disable-session-crashed-bubble --disable-infobars --autoplay-policy=no-user-gesture-required --overscroll-history-navigation=0"
+[ "$(id -u 2>/dev/null || echo 1)" = "0" ] && CHROME_FLAGS="$CHROME_FLAGS --no-sandbox"
+
 find_browser() {
   if [ "$OS" = "Darwin" ]; then
     for b in \
@@ -150,6 +222,32 @@ find_browser() {
   return 1
 }
 
+# Everything needed to run Chromium on a BARE X console (no desktop environment):
+#   - the X server itself + the wrapper that lets a console user start it
+#   - an emoji font (else 🦋 and all the emoticons render as tofu boxes)
+#   - base latin fonts, dbus (chromium expects it), and audio (for the MSN sounds)
+# Only installs what's MISSING, so a configured appliance can boot offline without apt.
+ensure_console_deps() {
+  if ! command -v apt-get >/dev/null 2>&1; then
+    command -v xinit >/dev/null 2>&1 || warn "no apt-get — install xorg/xinit/fonts/dbus manually for console kiosk."
+    return 0
+  fi
+  local need=""
+  command -v xinit >/dev/null 2>&1 || need="$need xserver-xorg xinit x11-xserver-utils xserver-xorg-legacy"
+  command -v dbus-run-session >/dev/null 2>&1 || need="$need dbus-x11"
+  dpkg -s fonts-noto-color-emoji >/dev/null 2>&1 || need="$need fonts-noto-color-emoji"
+  dpkg -s fonts-liberation >/dev/null 2>&1 || need="$need fonts-liberation"
+  command -v pulseaudio >/dev/null 2>&1 || dpkg -s pipewire >/dev/null 2>&1 || need="$need pulseaudio"
+  if [ -n "$need" ]; then
+    say "installing console kiosk deps (needs sudo):$need"
+    sudo apt-get update || true
+    # shellcheck disable=SC2086
+    sudo apt-get install -y $need || warn "some kiosk deps didn't install — kiosk may look/sound off."
+  else
+    ok "console kiosk deps already present"
+  fi
+}
+
 # On Linux, kiosk needs a Chromium-based browser. A fresh Debian often has none,
 # so install one. Debian ships a native (non-snap) `chromium` .deb that works
 # perfectly with the throwaway kiosk profile.
@@ -162,28 +260,30 @@ if [ "$KIOSK" = "1" ] && [ "$OS" = "Linux" ] && ! find_browser >/dev/null 2>&1; 
   fi
 fi
 
+# launched: "kiosk" = browser launched directly | "kiosk-x" = needs the xinit loop | "" = default browser
 launched=""
-if [ "$KIOSK" = "1" ]; then
-  if BROWSER="$(find_browser)"; then
+if [ "$KIOSK" = "1" ] && BROWSER="$(find_browser)"; then
+  if [ "$OS" = "Linux" ] && [ -z "${DISPLAY:-}" ]; then
+    # bare console, no desktop session — we'll start our own X server (below)
+    ensure_console_deps
+    if command -v xinit >/dev/null 2>&1; then
+      launched="kiosk-x"
+      say "no desktop session detected — will start X + kiosk on this console"
+    fi
+  fi
+  if [ -z "$launched" ]; then
     say "launching in kiosk fullscreen..."
-    # clean throwaway profile; autoplay on so the MSN sounds work without a click
-    "$BROWSER" \
-      --kiosk "$URL" \
-      --user-data-dir="$PROFILE" \
-      --no-first-run --no-default-browser-check --disable-translate \
-      --disable-session-crashed-bubble --disable-infobars \
-      --autoplay-policy=no-user-gesture-required \
-      --overscroll-history-navigation=0 \
-      >/dev/null 2>&1 &
+    # shellcheck disable=SC2086
+    "$BROWSER" --kiosk "$URL" --user-data-dir="$PROFILE" $CHROME_FLAGS >/dev/null 2>&1 &
     BROWSER_PID=$!
     launched="kiosk"
-  else
-    warn "no Chrome/Chromium/Edge/Brave found — opening in your default browser instead."
-    case "$OS" in
-      Linux)  warn "(for fullscreen: 'sudo apt-get install -y chromium' then re-run, or press F11)" ;;
-      *)      warn "(for true fullscreen, install Chrome or press F11 / Ctrl+Cmd+F)" ;;
-    esac
   fi
+elif [ "$KIOSK" = "1" ]; then
+  warn "no Chrome/Chromium/Edge/Brave found — opening in your default browser instead."
+  case "$OS" in
+    Linux)  warn "(for fullscreen: 'sudo apt-get install -y chromium' then re-run, or press F11)" ;;
+    *)      warn "(for true fullscreen, install Chrome or press F11 / Ctrl+Cmd+F)" ;;
+  esac
 fi
 
 if [ -z "$launched" ]; then
@@ -194,13 +294,37 @@ if [ -z "$launched" ]; then
 fi
 
 ok "ready! open ${URL} in your browser if it didn't pop up."
-if [ "$launched" = "kiosk" ]; then
-  case "$OS" in
-    Darwin) say "to EXIT kiosk: press Cmd+Q (or Cmd+W)." ;;
-    Linux)  say "to EXIT kiosk: press Ctrl+W (or Alt+F4)." ;;
-  esac
-fi
+case "$launched" in
+  kiosk)   [ "$OS" = "Darwin" ] && say "to EXIT kiosk: press Cmd+Q (or Cmd+W)." || say "to EXIT kiosk: press Ctrl+W (or Alt+F4)." ;;
+  kiosk-x) say "kiosk is running on this console. press Ctrl+C here to stop everything." ;;
+esac
 say "tip: run with MSN_KIOSK=0 bash start.sh to open in a normal browser window."
 echo
 say "press Ctrl+C here to shut everything down. have fun at the party! :)"
-wait "$SERVER_PID"
+
+if [ "$launched" = "kiosk-x" ]; then
+  # appliance mode: own the console with X + the browser, and respawn if it exits.
+  # Write the X session to a file (avoids quoting hell): disable screen blanking,
+  # start audio, then run the browser as the sole X client via dbus.
+  vt="vt$(fgconsole 2>/dev/null || echo 1)"
+  XSESS="${TMPDIR:-/tmp}/msn-kiosk-session.sh"
+  {
+    echo '#!/bin/sh'
+    echo 'command -v xset >/dev/null 2>&1 && xset s off -dpms s noblank'
+    echo 'command -v pulseaudio >/dev/null 2>&1 && pulseaudio --start >/dev/null 2>&1'
+    if command -v dbus-run-session >/dev/null 2>&1; then
+      printf 'exec dbus-run-session -- "%s" --kiosk "%s" --user-data-dir="%s" %s\n' "$BROWSER" "$URL" "$PROFILE" "$CHROME_FLAGS"
+    else
+      printf 'exec "%s" --kiosk "%s" --user-data-dir="%s" %s\n' "$BROWSER" "$URL" "$PROFILE" "$CHROME_FLAGS"
+    fi
+  } > "$XSESS"
+  chmod +x "$XSESS"
+  while kill -0 "$SERVER_PID" 2>/dev/null; do
+    xinit "$XSESS" -- :0 "$vt" >/tmp/msn-xinit.log 2>&1 || true
+    kill -0 "$SERVER_PID" 2>/dev/null || break
+    warn "kiosk exited — restarting in 2s (Ctrl+C to quit)..."
+    sleep 2
+  done
+else
+  wait "$SERVER_PID"
+fi
