@@ -42,6 +42,9 @@ MSN_MODEL=llama3.2:3b  MSN_PORT=8765  MSN_KIOSK=0  bash start.sh
 - `MSN_PORT` — web UI port. Default `8765`. (Change it if you hit "port in use".)
 - `MSN_KIOSK` — `1` (default) launches a Chromium-based browser in fullscreen kiosk.
   Set `MSN_KIOSK=0` to just open a normal browser window instead.
+- `MSN_RES` — force a screen resolution for the console kiosk, e.g.
+  `MSN_RES=1920x1080`. Use this if the kiosk only fills part of the screen (the
+  bare X server picked a smaller mode than the panel). Default auto-detects native.
 
 > **Speed vs quality:** on a Ryzen APU (CPU/iGPU inference) the 8B model replies in
 > roughly 5–15 s — the "is typing…" indicator covers most of it. The 3B models are
@@ -71,11 +74,18 @@ What it does:
 - On launch with no desktop session, `start.sh` **starts its own X server** (via
   `xinit`) running just the browser in kiosk, and **respawns it** if it ever exits.
 
+**The screen stays on.** Every run blocks display blanking, screensaver, DPMS,
+idle-suspend and lid-close suspend (via `xset` + `systemd-inhibit` on Linux,
+`caffeinate` on macOS). `--install-autostart` also makes logind permanently ignore
+the lid + idle so a closed-lid laptop keeps running the party.
+
 The first run installs everything needed to run Chromium on a bare console —
-`xserver-xorg`, `xinit`, `xserver-xorg-legacy`, **`fonts-noto-color-emoji`** (so
-the 🦋 and emoticons aren't tofu boxes), `fonts-liberation`, `dbus-x11`, and
-`pulseaudio` — but only the bits that are actually missing, so later (offline)
-boots don't touch `apt`. Needs `sudo` on that first setup run.
+`xserver-xorg`, `xinit`, `xserver-xorg-legacy`, **`matchbox-window-manager`** (so
+`--kiosk` fills the whole screen instead of half), `x11-utils`,
+**`fonts-noto-color-emoji`** (so the 🦋 and emoticons aren't tofu boxes),
+`fonts-liberation`, `dbus-x11`, and `pulseaudio` — but only the bits that are
+actually missing, so later (offline) boots don't touch `apt`. Needs `sudo` on
+that first setup run.
 
 > Assumes a `bash` login shell and a systemd Debian/Ubuntu. To exit the kiosk at
 > any time, press `Ctrl+C` on the console.

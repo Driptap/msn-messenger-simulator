@@ -11,6 +11,7 @@ HERE="$(pwd -P)"
 
 MODEL="${MSN_MODEL:-llama3.1:8b}"
 PORT="${MSN_PORT:-8765}"
+MSN_RES="${MSN_RES:-}"          # optional: force a resolution, e.g. MSN_RES=1920x1080
 OLLAMA_API="http://127.0.0.1:11434"
 
 c_blue=$'\033[1;36m'; c_grn=$'\033[1;32m'; c_yel=$'\033[1;33m'; c_red=$'\033[1;31m'; c_off=$'\033[0m'
@@ -50,6 +51,18 @@ ExecStart=
 ExecStart=-/sbin/agetty --autologin $user --noclear %I \$TERM
 EOF
   sudo systemctl daemon-reload
+
+  # keep the screen on forever: tell logind to ignore the lid + idle (applies on reboot)
+  say "disabling lid/idle suspend so the screen never sleeps..."
+  sudo mkdir -p /etc/systemd/logind.conf.d
+  sudo tee /etc/systemd/logind.conf.d/msn-kiosk.conf >/dev/null <<EOF
+[Login]
+HandleLidSwitch=ignore
+HandleLidSwitchExternalPower=ignore
+HandleLidSwitchDocked=ignore
+IdleAction=ignore
+EOF
+
   local marker="# >>> msn-messenger kiosk autostart >>>"
   if grep -qF "$marker" "$HOME/.bash_profile" 2>/dev/null; then
     ok "launcher already in ~/.bash_profile"
@@ -74,6 +87,7 @@ uninstall_autostart() {
   say "removing autologin + kiosk launcher..."
   sudo rm -f /etc/systemd/system/getty@tty1.service.d/override.conf
   sudo rmdir /etc/systemd/system/getty@tty1.service.d 2>/dev/null || true
+  sudo rm -f /etc/systemd/logind.conf.d/msn-kiosk.conf
   sudo systemctl daemon-reload
   [ -f "$HOME/.bash_profile" ] && sed -i '/# >>> msn-messenger kiosk autostart >>>/,/# <<< msn-messenger kiosk autostart <<</d' "$HOME/.bash_profile"
   ok "autostart removed. reboot to return to a normal login."
@@ -176,6 +190,7 @@ cleanup() {
   [ -n "${BROWSER_PID:-}" ] && kill "$BROWSER_PID" 2>/dev/null || true
   [ -n "${SERVER_PID:-}" ] && kill "$SERVER_PID" 2>/dev/null || true
   [ -n "${OLLAMA_PID:-}" ] && kill "$OLLAMA_PID" 2>/dev/null || true
+  [ -n "${INHIBIT_PID:-}" ] && kill "$INHIBIT_PID" 2>/dev/null || true
 }
 on_signal() { cleanup; exit 0; }   # exit even if we're inside the kiosk respawn loop
 trap cleanup EXIT
@@ -203,6 +218,40 @@ ok "web server is up"
 # shared browser flags (no-sandbox only needed if somehow running as root)
 CHROME_FLAGS="--no-first-run --no-default-browser-check --disable-translate --disable-session-crashed-bubble --disable-infobars --autoplay-policy=no-user-gesture-required --overscroll-history-navigation=0"
 [ "$(id -u 2>/dev/null || echo 1)" = "0" ] && CHROME_FLAGS="$CHROME_FLAGS --no-sandbox"
+
+# Keep the screen ALWAYS ON. Three layers:
+#  - block auto-suspend / idle / lid-close (systemd-inhibit on Linux, caffeinate on macOS)
+#  - stop the text console blanking
+# (the X-level screensaver/DPMS is disabled separately via xset, see keep_screen_on_x)
+keep_awake() {
+  case "$OS" in
+    Darwin)
+      # prevent display + system sleep for as long as this script lives
+      command -v caffeinate >/dev/null 2>&1 && { caffeinate -dimsu -w "$$" >/dev/null 2>&1 & }
+      ;;
+    Linux)
+      if command -v systemd-inhibit >/dev/null 2>&1; then
+        systemd-inhibit --what=idle:sleep:handle-lid-switch \
+          --who="MSN Messenger" --why="party kiosk — screen stays on" \
+          --mode=block sleep infinity >/dev/null 2>&1 &
+        INHIBIT_PID=$!
+        ok "sleep/idle/lid-suspend blocked while running"
+      else
+        warn "systemd-inhibit not found — laptop may still suspend on idle/lid-close."
+      fi
+      # stop the text console from blanking (no-op once X is up, harmless)
+      command -v setterm >/dev/null 2>&1 && setterm --blank 0 --powerdown 0 >/dev/null 2>&1 || true
+      ;;
+  esac
+}
+
+# Disable the X screensaver + DPMS power-saving on an active DISPLAY.
+keep_screen_on_x() {
+  command -v xset >/dev/null 2>&1 || return 0
+  xset s off 2>/dev/null || true
+  xset -dpms 2>/dev/null || true
+  xset s noblank 2>/dev/null || true
+}
 
 find_browser() {
   if [ "$OS" = "Darwin" ]; then
@@ -234,6 +283,9 @@ ensure_console_deps() {
   fi
   local need=""
   command -v xinit >/dev/null 2>&1 || need="$need xserver-xorg xinit x11-xserver-utils xserver-xorg-legacy"
+  # a tiny window manager so Chromium --kiosk actually fills the whole screen (no WM => half-screen)
+  command -v matchbox-window-manager >/dev/null 2>&1 || need="$need matchbox-window-manager"
+  command -v xdpyinfo >/dev/null 2>&1 || need="$need x11-utils"
   command -v dbus-run-session >/dev/null 2>&1 || need="$need dbus-x11"
   dpkg -s fonts-noto-color-emoji >/dev/null 2>&1 || need="$need fonts-noto-color-emoji"
   dpkg -s fonts-liberation >/dev/null 2>&1 || need="$need fonts-liberation"
@@ -260,6 +312,9 @@ if [ "$KIOSK" = "1" ] && [ "$OS" = "Linux" ] && ! find_browser >/dev/null 2>&1; 
   fi
 fi
 
+# keep the machine + screen awake for the whole party
+keep_awake
+
 # launched: "kiosk" = browser launched directly | "kiosk-x" = needs the xinit loop | "" = default browser
 launched=""
 if [ "$KIOSK" = "1" ] && BROWSER="$(find_browser)"; then
@@ -273,6 +328,7 @@ if [ "$KIOSK" = "1" ] && BROWSER="$(find_browser)"; then
   fi
   if [ -z "$launched" ]; then
     say "launching in kiosk fullscreen..."
+    keep_screen_on_x   # we have a DISPLAY here — kill the X screensaver/DPMS
     # shellcheck disable=SC2086
     "$BROWSER" --kiosk "$URL" --user-data-dir="$PROFILE" $CHROME_FLAGS >/dev/null 2>&1 &
     BROWSER_PID=$!
@@ -311,11 +367,24 @@ if [ "$launched" = "kiosk-x" ]; then
   {
     echo '#!/bin/sh'
     echo 'command -v xset >/dev/null 2>&1 && xset s off -dpms s noblank'
-    echo 'command -v pulseaudio >/dev/null 2>&1 && pulseaudio --start >/dev/null 2>&1'
-    if command -v dbus-run-session >/dev/null 2>&1; then
-      printf 'exec dbus-run-session -- "%s" --kiosk "%s" --user-data-dir="%s" %s\n' "$BROWSER" "$URL" "$PROFILE" "$CHROME_FLAGS"
+    # make sure X is at the panel's native (or forced) resolution
+    if [ -n "$MSN_RES" ]; then
+      printf 'command -v xrandr >/dev/null 2>&1 && xrandr -s "%s" 2>/dev/null || true\n' "$MSN_RES"
     else
-      printf 'exec "%s" --kiosk "%s" --user-data-dir="%s" %s\n' "$BROWSER" "$URL" "$PROFILE" "$CHROME_FLAGS"
+      echo 'command -v xrandr >/dev/null 2>&1 && xrandr --auto >/dev/null 2>&1 || true'
+    fi
+    echo 'command -v pulseaudio >/dev/null 2>&1 && pulseaudio --start >/dev/null 2>&1'
+    # a window manager so --kiosk fills the screen; without one Chromium opens half-width
+    echo 'command -v matchbox-window-manager >/dev/null 2>&1 && matchbox-window-manager -use_titlebar no >/dev/null 2>&1 &'
+    # detect the real screen size and size the window to it (belt-and-suspenders for no-WM)
+    echo 'RES=$(xdpyinfo 2>/dev/null | awk "/dimensions:/{print \$2; exit}")'
+    echo 'W=${RES%x*}; H=${RES#*x}'
+    echo '[ -z "$W" ] && W=1920; [ -z "$H" ] && H=1080'
+    echo 'sleep 0.5'   # give the WM a moment to come up
+    if command -v dbus-run-session >/dev/null 2>&1; then
+      printf 'exec dbus-run-session -- "%s" --kiosk --window-position=0,0 --window-size=$W,$H --user-data-dir="%s" %s "%s"\n' "$BROWSER" "$PROFILE" "$CHROME_FLAGS" "$URL"
+    else
+      printf 'exec "%s" --kiosk --window-position=0,0 --window-size=$W,$H --user-data-dir="%s" %s "%s"\n' "$BROWSER" "$PROFILE" "$CHROME_FLAGS" "$URL"
     fi
   } > "$XSESS"
   chmod +x "$XSESS"
