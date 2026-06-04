@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =====================================================================
-#  MSN Messenger Simulator  —  one-command launcher (macOS + Ubuntu)
+#  MSN Messenger Simulator  —  one-command launcher (macOS + Debian/Ubuntu)
 #  Usage:   bash start.sh
 #  Config:  MSN_MODEL=qwen2.5:3b  MSN_PORT=8765  bash start.sh
 # =====================================================================
@@ -150,6 +150,18 @@ find_browser() {
   return 1
 }
 
+# On Linux, kiosk needs a Chromium-based browser. A fresh Debian often has none,
+# so install one. Debian ships a native (non-snap) `chromium` .deb that works
+# perfectly with the throwaway kiosk profile.
+if [ "$KIOSK" = "1" ] && [ "$OS" = "Linux" ] && ! find_browser >/dev/null 2>&1; then
+  if command -v apt-get >/dev/null 2>&1; then
+    say "no browser found — installing chromium for kiosk mode (needs sudo)..."
+    sudo apt-get update || true
+    sudo apt-get install -y chromium || sudo apt-get install -y chromium-browser || \
+      warn "couldn't auto-install chromium — will fall back to the default browser."
+  fi
+fi
+
 launched=""
 if [ "$KIOSK" = "1" ]; then
   if BROWSER="$(find_browser)"; then
@@ -167,7 +179,10 @@ if [ "$KIOSK" = "1" ]; then
     launched="kiosk"
   else
     warn "no Chrome/Chromium/Edge/Brave found — opening in your default browser instead."
-    warn "(for true fullscreen, install Chrome or press F11 / Ctrl+Cmd+F to go fullscreen)"
+    case "$OS" in
+      Linux)  warn "(for fullscreen: 'sudo apt-get install -y chromium' then re-run, or press F11)" ;;
+      *)      warn "(for true fullscreen, install Chrome or press F11 / Ctrl+Cmd+F)" ;;
+    esac
   fi
 fi
 

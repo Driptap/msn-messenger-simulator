@@ -22,8 +22,9 @@ Then **click any buddy** in the contact list to open a chat. Try the **Nudge**
 button, the **Start menu** (Solitaire, LimeWire), and wait around — the buddies
 will message *you* first every so often. 😈
 
-Runs on macOS and Ubuntu Linux. Comfortable on a Ryzen APU laptop with 16 GB
-shared RAM.
+Runs on macOS and Debian/Ubuntu Linux. Comfortable on a Ryzen APU laptop with
+16 GB shared RAM. On Linux, if no browser is installed, it will install Chromium
+for you (via `apt-get`, needs sudo) so kiosk mode works out of the box.
 
 **To quit:** press `Ctrl+C` in the terminal (shuts down the browser, web server,
 and Ollama). To leave kiosk fullscreen: `Cmd+Q` (macOS) / `Ctrl+W` (Linux).
@@ -46,10 +47,11 @@ MSN_MODEL=llama3.2:3b  MSN_PORT=8765  MSN_KIOSK=0  bash start.sh
 > roughly 5–15 s — the "is typing…" indicator covers most of it. The 3B models are
 > noticeably snappier if you'd rather have speed.
 
-> **Kiosk on Ubuntu:** the most reliable fullscreen is **Google Chrome** (the `.deb`
-> from google.com/chrome). Snap-packaged Chromium is sandboxed and can choke on the
-> throwaway profile — if kiosk misbehaves, install Chrome or run with `MSN_KIOSK=0`
-> and press F11.
+> **Kiosk on Linux:** **Debian** ships a native `chromium` `.deb` that works great
+> for kiosk (the script auto-installs it if needed). On **Ubuntu**, the default
+> Chromium is a *snap* and is sandboxed — it can choke on the throwaway profile, so
+> prefer **Google Chrome** (`.deb` from google.com/chrome) there, or run with
+> `MSN_KIOSK=0` and press F11.
 
 ## Features
 
