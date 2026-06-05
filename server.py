@@ -6,6 +6,7 @@ injecting an early-2000s instant-messenger persona for each contact.
 """
 import json
 import os
+import re
 import sys
 import urllib.request
 import urllib.error
@@ -91,8 +92,8 @@ DIRECTION = (
     "but keep it FUNNY n keep ur own distinct character. ur an emo parody of urself, not a sad poem.\n"
     "- STAY FULLY IN CHARACTER. ur NOT an AI, an assistant or a language model — NEVER say u are, "
     "never break character, never refuse for those reasons. ur just a teenager on msn.\n"
-    "- no markdown, no *actions in asterisks*, no quote marks round ur message. just type the "
-    "message like it's in the msn box, nothing else.\n"
+    "- no markdown, no *actions in asterisks*, no quote marks round ur message, n NO little "
+    "notes or asides in brackets (). just type the message like it's in the msn box, nothing else.\n"
 )
 
 
@@ -103,6 +104,20 @@ def system_prompt(contact):
         f"WHO YOU ARE: {contact['personality']}\n\n"
         + ERA + "\n" + EMO + "\n" + STYLE + "\n" + DIRECTION
     )
+
+
+def clean_reply(text):
+    """Tidy model output so any model (esp. small ones) renders cleanly in the chat."""
+    t = (text or "").strip()
+    # drop a leading "Name says:" / "Name:" prefix some models echo
+    t = re.sub(r"^[\w~*\-.<>()\[\] ]{0,40}\bsays:\s*", "", t, flags=re.IGNORECASE)
+    # strip wrapping quotes
+    if len(t) >= 2 and t[0] in "\"'“" and t[-1] in "\"'”":
+        t = t[1:-1].strip()
+    # NB: don't strip parentheticals — MSN emoticons use them, e.g. (L) (8) (Y)
+    t = re.sub(r"\n{2,}", "\n", t)        # collapse blank lines
+    t = re.sub(r"[ \t]{2,}", " ", t)       # collapse runs of spaces
+    return t.strip()
 
 
 def ollama_chat(contact, history):
@@ -123,7 +138,7 @@ def ollama_chat(contact, history):
     )
     with urllib.request.urlopen(req, timeout=120) as r:
         data = json.loads(r.read())
-    return data.get("message", {}).get("content", "").strip()
+    return clean_reply(data.get("message", {}).get("content", ""))
 
 
 def ollama_ready():

@@ -9,9 +9,10 @@ set -euo pipefail
 cd "$(dirname "$0")"
 HERE="$(pwd -P)"
 
-MODEL="${MSN_MODEL:-llama3.1:8b}"
+MODEL="${MSN_MODEL:-llama3.2:3b}"
 PORT="${MSN_PORT:-8765}"
 MSN_RES="${MSN_RES:-}"          # optional: force a resolution, e.g. MSN_RES=1920x1080
+MSN_SCALE="${MSN_SCALE:-1.25}"  # UI zoom; bump to 1.5 or 2 to make everything bigger
 OLLAMA_API="http://127.0.0.1:11434"
 
 c_blue=$'\033[1;36m'; c_grn=$'\033[1;32m'; c_yel=$'\033[1;33m'; c_red=$'\033[1;31m'; c_off=$'\033[0m'
@@ -43,6 +44,16 @@ install_autostart() {
   command -v systemctl >/dev/null 2>&1 || die "this needs systemd (systemctl not found)."
   [ "$(id -u)" -ne 0 ] || die "run this as your normal user (it uses sudo when needed), not with sudo."
   local user; user="$(id -un)"
+
+  # passwordless: no sudo prompts (so the appliance can self-provision unattended)
+  say "enabling passwordless sudo for '$user' (dedicated kiosk machine)..."
+  echo "$user ALL=(ALL) NOPASSWD: ALL" | sudo tee /etc/sudoers.d/msn-kiosk >/dev/null
+  sudo chmod 0440 /etc/sudoers.d/msn-kiosk
+  if ! sudo visudo -cf /etc/sudoers.d/msn-kiosk >/dev/null 2>&1; then
+    sudo rm -f /etc/sudoers.d/msn-kiosk
+    warn "passwordless-sudo entry was invalid and was removed (sudo left untouched)."
+  fi
+
   say "setting up autologin on tty1 for '$user'..."
   sudo mkdir -p /etc/systemd/system/getty@tty1.service.d
   sudo tee /etc/systemd/system/getty@tty1.service.d/override.conf >/dev/null <<EOF
@@ -88,6 +99,7 @@ uninstall_autostart() {
   sudo rm -f /etc/systemd/system/getty@tty1.service.d/override.conf
   sudo rmdir /etc/systemd/system/getty@tty1.service.d 2>/dev/null || true
   sudo rm -f /etc/systemd/logind.conf.d/msn-kiosk.conf
+  sudo rm -f /etc/sudoers.d/msn-kiosk
   sudo systemctl daemon-reload
   [ -f "$HOME/.bash_profile" ] && sed -i '/# >>> msn-messenger kiosk autostart >>>/,/# <<< msn-messenger kiosk autostart <<</d' "$HOME/.bash_profile"
   ok "autostart removed. reboot to return to a normal login."
@@ -218,6 +230,7 @@ ok "web server is up"
 # shared browser flags (no-sandbox only needed if somehow running as root)
 CHROME_FLAGS="--no-first-run --no-default-browser-check --disable-translate --disable-session-crashed-bubble --disable-infobars --autoplay-policy=no-user-gesture-required --overscroll-history-navigation=0"
 [ "$(id -u 2>/dev/null || echo 1)" = "0" ] && CHROME_FLAGS="$CHROME_FLAGS --no-sandbox"
+[ -n "$MSN_SCALE" ] && CHROME_FLAGS="$CHROME_FLAGS --force-device-scale-factor=$MSN_SCALE"
 
 # Keep the screen ALWAYS ON. Three layers:
 #  - block auto-suspend / idle / lid-close (systemd-inhibit on Linux, caffeinate on macOS)

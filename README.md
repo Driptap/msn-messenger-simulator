@@ -15,7 +15,7 @@ That single command will:
 1. Check for `python3` and `curl`
 2. Install **Ollama** if it's missing (Homebrew cask on macOS, official script on Linux)
 3. Start the Ollama server
-4. Download the LLM (one time — ~4.9 GB for the default)
+4. Download the LLM (one time — ~2 GB for the default)
 5. Launch the web UI **fullscreen (kiosk)** and wait
 
 Then **click any buddy** in the contact list to open a chat. Try the **Nudge**
@@ -35,20 +35,23 @@ and Ollama). To leave kiosk fullscreen: `Cmd+Q` (macOS) / `Ctrl+W` (Linux).
 MSN_MODEL=llama3.2:3b  MSN_PORT=8765  MSN_KIOSK=0  bash start.sh
 ```
 
-- `MSN_MODEL` — any Ollama model. Default `llama3.1:8b` (~4.9 GB) for richer, funnier,
-  more in-character replies. If the party laptop feels laggy, drop to a faster small
-  model: `llama3.2:3b`, `qwen2.5:3b` (~2 GB) or `gemma2:2b` (~1.6 GB). Bigger/better
-  if you've got the RAM + patience: `qwen2.5:7b`, `gemma2:9b`.
+- `MSN_MODEL` — any Ollama model. Default **`llama3.2:3b`** (~2 GB) — a good balance
+  of speed and in-character comedy that runs comfortably on a Ryzen APU. Faster/smaller
+  if it's still laggy: **`gemma2:2b`** (~1.6 GB, fastest, great character). Slower but
+  richer if you've got the patience: `llama3.1:8b` (~4.9 GB). Any model works — replies
+  are sanitised server-side so they render cleanly whichever you pick.
 - `MSN_PORT` — web UI port. Default `8765`. (Change it if you hit "port in use".)
 - `MSN_KIOSK` — `1` (default) launches a Chromium-based browser in fullscreen kiosk.
   Set `MSN_KIOSK=0` to just open a normal browser window instead.
 - `MSN_RES` — force a screen resolution for the console kiosk, e.g.
   `MSN_RES=1920x1080`. Use this if the kiosk only fills part of the screen (the
   bare X server picked a smaller mode than the panel). Default auto-detects native.
+- `MSN_SCALE` — UI zoom (Chromium device-scale-factor). Default `1.25`. Bump to
+  `1.5` or `2` to make everything bigger on a big/hi-res screen, or `1` for native.
 
-> **Speed vs quality:** on a Ryzen APU (CPU/iGPU inference) the 8B model replies in
-> roughly 5–15 s — the "is typing…" indicator covers most of it. The 3B models are
-> noticeably snappier if you'd rather have speed.
+> **Speed vs quality:** on a Ryzen APU (CPU/iGPU inference) the default 3B replies in
+> a few seconds — the "is typing…" indicator covers it. `gemma2:2b` is faster still;
+> `llama3.1:8b` is richer but noticeably slower.
 
 > **Kiosk on Linux:** **Debian** ships a native `chromium` `.deb` that works great
 > for kiosk (the script auto-installs it if needed). On **Ubuntu**, the default
@@ -61,18 +64,27 @@ MSN_MODEL=llama3.2:3b  MSN_PORT=8765  MSN_KIOSK=0  bash start.sh
 Turn a spare laptop into a dedicated MSN machine that boots directly into the
 fullscreen kiosk — no desktop required.
 
+Recommended one-time setup on the party laptop:
+
 ```bash
-bash start.sh --install-autostart     # sets up autologin on tty1 + launches on boot
-sudo reboot                           # ...and it comes up straight into MSN
-bash start.sh --uninstall-autostart   # undo it
+bash start.sh                         # 1. run once: installs deps (enter sudo pw once)
+                                      #    Ctrl+C to quit once you've seen it work
+bash start.sh --install-autostart     # 2. autologin + passwordless + launch on boot
+sudo reboot                           # 3. ...and it boots straight into MSN, no prompts
+bash start.sh --uninstall-autostart   # undo all of it later
 ```
 
-What it does:
-- Configures **autologin on tty1** (a systemd `getty` override) for your user.
+What `--install-autostart` does (**removes all passwords**):
+- **Autologin on tty1** (a systemd `getty` override) — no login password.
+- **Passwordless sudo** for your user (`/etc/sudoers.d/msn-kiosk`, validated with
+  `visudo`) — so the appliance can self-provision with no prompts. (Dedicated kiosk
+  machine only — it's `NOPASSWD: ALL`.)
+- Makes **logind ignore the lid + idle** so a closed laptop keeps running.
 - Adds a guarded launcher to `~/.bash_profile` that runs `start.sh` **only on the
-  physical console** (tty1, not over SSH).
+  physical console** (tty1, never over SSH).
 - On launch with no desktop session, `start.sh` **starts its own X server** (via
-  `xinit`) running just the browser in kiosk, and **respawns it** if it ever exits.
+  `xinit` + a tiny window manager) running the browser in kiosk, and **respawns it**
+  if it ever exits.
 
 **The screen stays on.** Every run blocks display blanking, screensaver, DPMS,
 idle-suspend and lid-close suspend (via `xset` + `systemd-inhibit` on Linux,
