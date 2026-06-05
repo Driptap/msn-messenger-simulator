@@ -12,7 +12,7 @@ HERE="$(pwd -P)"
 MODEL="${MSN_MODEL:-llama3.2:3b}"
 PORT="${MSN_PORT:-8765}"
 MSN_RES="${MSN_RES:-}"          # optional: force a resolution, e.g. MSN_RES=1920x1080
-MSN_SCALE="${MSN_SCALE:-1.25}"  # UI zoom; bump to 1.5 or 2 to make everything bigger
+MSN_SCALE="${MSN_SCALE:-1.5}"   # UI zoom; bump to 2 or 2.5 to make everything bigger
 OLLAMA_API="http://127.0.0.1:11434"
 
 c_blue=$'\033[1;36m'; c_grn=$'\033[1;32m'; c_yel=$'\033[1;33m'; c_red=$'\033[1;31m'; c_off=$'\033[0m'
@@ -38,7 +38,16 @@ MSN Messenger Simulator — launcher
 EOF
 }
 
-# --- Boot-to-kiosk: autologin on tty1 + launch this script on console login ---
+# --- Boot-to-kiosk: a systemd service that owns tty1 (works with NO desktop env) ---
+remove_old_profile_launcher() {
+  # clean up the old shell-profile based launcher from any earlier install
+  for f in "$HOME/.bash_profile" "$HOME/.bash_login" "$HOME/.profile"; do
+    [ -f "$f" ] && sed -i '/# >>> msn-messenger kiosk autostart >>>/,/# <<< msn-messenger kiosk autostart <<</d' "$f" 2>/dev/null || true
+  done
+  sudo rm -f /etc/systemd/system/getty@tty1.service.d/override.conf 2>/dev/null || true
+  sudo rmdir /etc/systemd/system/getty@tty1.service.d 2>/dev/null || true
+}
+
 install_autostart() {
   [ "$OS" = "Linux" ] || die "--install-autostart is Linux only."
   command -v systemctl >/dev/null 2>&1 || die "this needs systemd (systemctl not found)."
@@ -54,16 +63,7 @@ install_autostart() {
     warn "passwordless-sudo entry was invalid and was removed (sudo left untouched)."
   fi
 
-  say "setting up autologin on tty1 for '$user'..."
-  sudo mkdir -p /etc/systemd/system/getty@tty1.service.d
-  sudo tee /etc/systemd/system/getty@tty1.service.d/override.conf >/dev/null <<EOF
-[Service]
-ExecStart=
-ExecStart=-/sbin/agetty --autologin $user --noclear %I \$TERM
-EOF
-  sudo systemctl daemon-reload
-
-  # keep the screen on forever: tell logind to ignore the lid + idle (applies on reboot)
+  # keep the screen on forever: tell logind to ignore the lid + idle
   say "disabling lid/idle suspend so the screen never sleeps..."
   sudo mkdir -p /etc/systemd/logind.conf.d
   sudo tee /etc/systemd/logind.conf.d/msn-kiosk.conf >/dev/null <<EOF
@@ -74,34 +74,61 @@ HandleLidSwitchDocked=ignore
 IdleAction=ignore
 EOF
 
-  local marker="# >>> msn-messenger kiosk autostart >>>"
-  if grep -qF "$marker" "$HOME/.bash_profile" 2>/dev/null; then
-    ok "launcher already in ~/.bash_profile"
-  else
-    say "adding kiosk launcher to ~/.bash_profile..."
-    cat >> "$HOME/.bash_profile" <<EOF
-$marker
-# launch the MSN kiosk only on the physical console (tty1), never over SSH
-if [ "\$(tty)" = "/dev/tty1" ] && [ -z "\${DISPLAY:-}" ]; then
-  exec bash "$HERE/start.sh"
-fi
-# <<< msn-messenger kiosk autostart <<<
+  remove_old_profile_launcher
+
+  # A systemd service that takes over tty1 with a real login session (PAMName=login
+  # gives it a logind seat so it can start X) — no desktop environment needed.
+  say "installing the kiosk systemd service (model=$MODEL, scale=$MSN_SCALE)..."
+  sudo tee /etc/systemd/system/msn-kiosk.service >/dev/null <<EOF
+[Unit]
+Description=MSN Messenger party kiosk
+After=systemd-user-sessions.service getty@tty1.service network-online.target
+Wants=network-online.target
+Conflicts=getty@tty1.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=$user
+WorkingDirectory=$HERE
+PAMName=login
+TTYPath=/dev/tty1
+StandardInput=tty
+StandardOutput=journal
+StandardError=journal
+UtmpIdentifier=tty1
+UtmpMode=user
+Environment=MSN_MODEL=$MODEL
+Environment=MSN_SCALE=$MSN_SCALE
+Environment=MSN_RES=$MSN_RES
+ExecStart=/bin/bash $HERE/start.sh
+Restart=always
+RestartSec=3
+TTYReset=yes
+TTYVHangup=yes
+
+[Install]
+WantedBy=multi-user.target
 EOF
-  fi
-  ok "autostart installed — reboot and the laptop boots straight into MSN Messenger."
-  say "undo any time with:  bash start.sh --uninstall-autostart"
+  sudo systemctl daemon-reload
+  sudo systemctl disable getty@tty1.service >/dev/null 2>&1 || true
+  sudo systemctl enable msn-kiosk.service >/dev/null 2>&1
+  ok "kiosk service installed + enabled."
+  say "REBOOT to boot straight into MSN (or test now: sudo systemctl start msn-kiosk)."
+  say "logs: journalctl -u msn-kiosk -b   |   undo: bash start.sh --uninstall-autostart"
 }
 
 uninstall_autostart() {
   [ "$OS" = "Linux" ] || die "--uninstall-autostart is Linux only."
   [ "$(id -u)" -ne 0 ] || die "run this as your normal user, not with sudo."
-  say "removing autologin + kiosk launcher..."
-  sudo rm -f /etc/systemd/system/getty@tty1.service.d/override.conf
-  sudo rmdir /etc/systemd/system/getty@tty1.service.d 2>/dev/null || true
+  say "removing kiosk service + config..."
+  sudo systemctl disable --now msn-kiosk.service >/dev/null 2>&1 || true
+  sudo rm -f /etc/systemd/system/msn-kiosk.service
   sudo rm -f /etc/systemd/logind.conf.d/msn-kiosk.conf
   sudo rm -f /etc/sudoers.d/msn-kiosk
+  remove_old_profile_launcher
+  sudo systemctl enable getty@tty1.service >/dev/null 2>&1 || true
   sudo systemctl daemon-reload
-  [ -f "$HOME/.bash_profile" ] && sed -i '/# >>> msn-messenger kiosk autostart >>>/,/# <<< msn-messenger kiosk autostart <<</d' "$HOME/.bash_profile"
   ok "autostart removed. reboot to return to a normal login."
 }
 
@@ -390,14 +417,19 @@ if [ "$launched" = "kiosk-x" ]; then
     # a window manager so --kiosk fills the screen; without one Chromium opens half-width
     echo 'command -v matchbox-window-manager >/dev/null 2>&1 && matchbox-window-manager -use_titlebar no >/dev/null 2>&1 &'
     # detect the real screen size and size the window to it (belt-and-suspenders for no-WM)
+    printf 'SCALE=%s\n' "${MSN_SCALE:-1}"
     echo 'RES=$(xdpyinfo 2>/dev/null | awk "/dimensions:/{print \$2; exit}")'
     echo 'W=${RES%x*}; H=${RES#*x}'
     echo '[ -z "$W" ] && W=1920; [ -z "$H" ] && H=1080'
+    # --window-size is in LOGICAL (DIP) px; divide by the scale or the window
+    # overshoots the screen and the UI gets clipped / looks tiny
+    echo 'LW=$(awk "BEGIN{printf \"%d\", $W/$SCALE}" 2>/dev/null); [ -z "$LW" ] && LW=$W'
+    echo 'LH=$(awk "BEGIN{printf \"%d\", $H/$SCALE}" 2>/dev/null); [ -z "$LH" ] && LH=$H'
     echo 'sleep 0.5'   # give the WM a moment to come up
     if command -v dbus-run-session >/dev/null 2>&1; then
-      printf 'exec dbus-run-session -- "%s" --kiosk --window-position=0,0 --window-size=$W,$H --user-data-dir="%s" %s "%s"\n' "$BROWSER" "$PROFILE" "$CHROME_FLAGS" "$URL"
+      printf 'exec dbus-run-session -- "%s" --kiosk --window-position=0,0 --window-size=$LW,$LH --user-data-dir="%s" %s "%s"\n' "$BROWSER" "$PROFILE" "$CHROME_FLAGS" "$URL"
     else
-      printf 'exec "%s" --kiosk --window-position=0,0 --window-size=$W,$H --user-data-dir="%s" %s "%s"\n' "$BROWSER" "$PROFILE" "$CHROME_FLAGS" "$URL"
+      printf 'exec "%s" --kiosk --window-position=0,0 --window-size=$LW,$LH --user-data-dir="%s" %s "%s"\n' "$BROWSER" "$PROFILE" "$CHROME_FLAGS" "$URL"
     fi
   } > "$XSESS"
   chmod +x "$XSESS"
